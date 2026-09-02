@@ -27,6 +27,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.view.ViewCompat
@@ -73,6 +74,8 @@ class ViewPagerFragment : BaseFragment(true) {
     val recycledViewPool = RecyclerView.RecycledViewPool()
     private lateinit var viewPager2: ViewPager2
     private lateinit var adapter: ViewPager2Adapter
+    private lateinit var backCallback: OnBackPressedCallback
+    private var lastBackPressTime = 0L
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -223,6 +226,36 @@ class ViewPagerFragment : BaseFragment(true) {
             )
         viewPager2.adapter = adapter
 
+        backCallback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val currentItemId = adapter.getItemId(viewPager2.currentItem).toInt()
+                val currentFragment = childFragmentManager.fragments.find {
+                    it is AdapterFragment && it.arguments?.getInt("ID") == currentItemId
+                } as? AdapterFragment
+                if (currentFragment?.onBackPressed() == true) {
+                    return
+                }
+
+                if (requireActivity().supportFragmentManager.backStackEntryCount > 0) {
+                    isEnabled = false
+                    requireActivity().onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                    return
+                }
+
+                val currentTime = System.currentTimeMillis()
+                if (currentTime - lastBackPressTime < 2000) {
+                    isEnabled = false
+                    requireActivity().onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                } else {
+                    lastBackPressTime = currentTime
+                    Toast.makeText(requireContext(), R.string.press_back_again, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
+
         TabLayoutMediator(tabLayout, viewPager2) { tab, position ->
             tab.text = getString(adapter.getLabelResId(position))
             tab.view.post {
@@ -252,9 +285,12 @@ class ViewPagerFragment : BaseFragment(true) {
             }
 
             override fun onTabReselected(p0: TabLayout.Tab?) {
-                if (p0 != null)
-                    (childFragmentManager.findFragmentByTag("f${adapter.getItemId(p0.position)}")
-                            as AdapterFragment?)?.onTabReselected()
+                if (p0 != null) {
+                    val currentItemId = adapter.getItemId(p0.position).toInt()
+                    (childFragmentManager.fragments.find {
+                        it is AdapterFragment && it.arguments?.getInt("ID") == currentItemId
+                    } as? AdapterFragment)?.onTabReselected()
+                }
             }
         })
 
@@ -269,9 +305,21 @@ class ViewPagerFragment : BaseFragment(true) {
         return rootView
     }
 
+    override fun onResume() {
+        super.onResume()
+        lastBackPressTime = 0L
+    }
+
     fun maybeReportFullyDrawn(itemId: Int) {
         if (view != null && adapter.getItemId(viewPager2.currentItem).toInt() == itemId)
             mainActivity.maybeReportFullyDrawn()
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (::backCallback.isInitialized) {
+            backCallback.isEnabled = !hidden
+        }
     }
 
     private fun showRefreshDoneSnackBar(playerLayout: PlayerBottomSheet, count: Int) {
