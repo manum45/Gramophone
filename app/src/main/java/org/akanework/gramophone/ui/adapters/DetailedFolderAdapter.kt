@@ -255,7 +255,7 @@ class DetailedFolderAdapter(
     }
 
     fun onSaveInstanceState(outState: Bundle) {
-        val path = fileNodePath.replayCache.firstOrNull()
+        val path = fileNodePath.value
         if (path != null) {
             outState.putStringArrayList("Path", ArrayList(path))
         }
@@ -265,8 +265,16 @@ class DetailedFolderAdapter(
         songAdapter.onTabReselected()
     }
 
+    override fun onBackPressed(): Boolean {
+        val currentPath = fileNodePath.value ?: return false
+        return if (currentPath.isNotEmpty()) {
+            enter(null)
+            true
+        } else false
+    }
+
     fun enter(path: String?) {
-        val currentPath = fileNodePath.replayCache.firstOrNull() ?: return
+        val currentPath = fileNodePath.value ?: return
         if (path != null) {
             update(false) {
                 fileNodePath.emitOrDie(currentPath + path)

@@ -98,6 +98,10 @@ class AdapterFragment : BaseFragment(null) {
         adapter.onTabReselected()
     }
 
+    fun onBackPressed(): Boolean {
+        return adapter.onBackPressed()
+    }
+
     fun startRequest(sender: IntentSender, data: Bundle) {
         pendingRequest = data
         intentSender.launch(IntentSenderRequest.Builder(sender).build())
@@ -155,6 +159,7 @@ class AdapterFragment : BaseFragment(null) {
         abstract val itemHeightHelper: ItemHeightHelper?
         var onFullyDrawnListener: (() -> Unit)? = null
         abstract fun onTabReselected()
+        open fun onBackPressed(): Boolean = false
         protected fun reportFullyDrawn() {
             onFullyDrawnListener?.invoke()
             onFullyDrawnListener = null
