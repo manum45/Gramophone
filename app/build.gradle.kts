@@ -57,6 +57,13 @@ android {
         }
     }
 
+    val hasReleaseSigning = resolveProperties("AKANE_RELEASE_KEY_ALIAS") != null
+    val developmentSigningConfigName = if (hasReleaseSigning) {
+        "release"
+    } else {
+        "debug"
+    }
+
     androidResources {
         generateLocaleConfig = true
     }
@@ -178,7 +185,7 @@ android {
                 "DISABLE_MEDIA_STORE_FILTER",
                 "true"
             )
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(developmentSigningConfigName)
             matchingFallbacks += "release"
         }
         create("nonMinifiedRelease") {
@@ -193,7 +200,7 @@ android {
                 "DISABLE_MEDIA_STORE_FILTER",
                 "true"
             )
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(developmentSigningConfigName)
             matchingFallbacks += "release"
         }
         create("profiling") {
@@ -204,7 +211,7 @@ android {
                 "proguard-rules.pro",
             )
             isProfileable = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(developmentSigningConfigName)
             matchingFallbacks += "release"
         }
         create("userdebug") {
@@ -212,7 +219,7 @@ android {
             isProfileable = true
             isJniDebuggable = true
             isPseudoLocalesEnabled = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(developmentSigningConfigName)
             matchingFallbacks += "release"
         }
         debug {
