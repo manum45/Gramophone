@@ -37,6 +37,7 @@ import org.akanework.gramophone.logic.ui.MyRecyclerView
 import org.akanework.gramophone.logic.ui.QuickLinearSmoothScroller
 import org.akanework.gramophone.logic.setMediaItemsWithTitle
 import org.akanework.gramophone.ui.fragments.AdapterFragment
+import org.akanework.gramophone.ui.getAdapterSortPreferenceKey
 import org.akanework.gramophone.ui.getAdapterType
 
 open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
@@ -140,23 +141,20 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
                 reverseItem.isChecked = currentSort != activeEntry.value && currentSort != Sorter.Type.None
             }
 
+            val sortPreferenceKey = getAdapterSortPreferenceKey(adapter)
             popupMenu.setOnMenuItemClickListener { menuItem ->
                 when (menuItem.itemId) {
                     in buttonMap.keys -> {
                         if (!menuItem.isChecked) {
                             val baseType = buttonMap[menuItem.itemId]!!
-                            val reverse = prefs.getBoolean("S" + getAdapterType(adapter) +
-                                    "_reverse_" + baseType, false)
+                            val reverse = prefs.getBoolean("${sortPreferenceKey}_reverse_$baseType", false)
                             val targetType = if (!reverse) baseType else
                                 Sorter.Type.inverse(baseType) ?: baseType
                             reverseItem.isChecked = reverse
                             adapter.sort(targetType)
                             menuItem.isChecked = true
                             prefs.edit {
-                                putString(
-                                    "S" + getAdapterType(adapter).toString(),
-                                    targetType.toString()
-                                )
+                                putString(sortPreferenceKey, targetType.toString())
                             }
                         }
                         true
@@ -185,12 +183,11 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
                         val targetType = if (menuItem.isChecked) Sorter.Type.inverse(baseType) ?: baseType else baseType
                         adapter.sort(targetType)
                         prefs.edit {
-                            putBoolean("S" + getAdapterType(adapter) + "_reverse_" + baseType,
-                                menuItem.isChecked)
-                            putString(
-                                "S" + getAdapterType(adapter).toString(),
-                                targetType.toString()
+                            putBoolean(
+                                "${sortPreferenceKey}_reverse_$baseType",
+                                menuItem.isChecked
                             )
+                            putString(sortPreferenceKey, targetType.toString())
                         }
                         true
                     }

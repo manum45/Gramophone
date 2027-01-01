@@ -28,6 +28,8 @@ import org.akanework.gramophone.ui.adapters.GenreAdapter
 import org.akanework.gramophone.ui.adapters.PlaylistAdapter
 import org.akanework.gramophone.ui.adapters.SongAdapter
 import org.akanework.gramophone.ui.LibraryAdapterTypes
+import org.akanework.gramophone.ui.getPlaylistSortPreferenceScope
+import org.akanework.gramophone.ui.getSortPreferenceKey
 import org.akanework.gramophone.ui.adapters.Sorter
 import org.akanework.gramophone.ui.adapters.ViewPager2Adapter
 import uk.akane.libphonograph.items.*
@@ -135,6 +137,7 @@ class LibraryTreeLoader(
 
     private suspend fun getSongsInParent(parentId: String): ParentSongs {
         var playlistUri: Uri? = null
+        var sortPreferenceScope: String? = null
         val (songs, adapterType, naturalOrder) = when {
             parentId.startsWith("album_") -> {
                 val id = parentId.removePrefix("album_").toLongOrNull()
@@ -166,17 +169,32 @@ class LibraryTreeLoader(
                     }
                 }
                 playlistUri = PlaylistPlayTracker.mediaStoreUri(playlist?.id)
+                sortPreferenceScope = getPlaylistSortPreferenceScope(
+                    playlist?.id,
+                    playlist?.javaClass?.name
+                )
                 Triple(playlist?.songList ?: emptyList(), LibraryAdapterTypes.PLAYLIST_DYNAMIC, true)
             }
             else -> Triple(emptyList(), -1, false)
         }
         if (adapterType == -1) return ParentSongs(emptyList())
         val sorter = Sorter(SongAdapter.MediaItemHelper, null, if (naturalOrder) Sorter.Type.NaturalOrder else null)
-        return ParentSongs(sortList(songs, adapterType, sorter), playlistUri)
+        return ParentSongs(
+            sortList(songs, adapterType, sorter, sortPreferenceScope),
+            playlistUri
+        )
     }
 
-    private fun <T> sortList(list: List<T>, adapterType: Int, sorter: Sorter<T>): List<T> {
-        val sortTypeStr = prefs.getString("S$adapterType", null)
+    private fun <T> sortList(
+        list: List<T>,
+        adapterType: Int,
+        sorter: Sorter<T>,
+        sortPreferenceScope: String? = null
+    ): List<T> {
+        val sortTypeStr = prefs.getString(
+            getSortPreferenceKey(adapterType, sortPreferenceScope),
+            null
+        )
         val sortType = sortTypeStr?.let {
             try { Sorter.Type.valueOf(it) } catch (_: Exception) { null }
         } ?: Sorter.Type.None

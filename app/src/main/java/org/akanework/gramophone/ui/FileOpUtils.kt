@@ -9,6 +9,26 @@ import org.akanework.gramophone.ui.adapters.GenreAdapter
 import org.akanework.gramophone.ui.adapters.PlaylistAdapter
 import org.akanework.gramophone.ui.adapters.SongAdapter
 import org.akanework.gramophone.ui.fragments.AdapterFragment
+import uk.akane.libphonograph.dynamicitem.Favorite
+import uk.akane.libphonograph.dynamicitem.RecentlyAdded
+
+fun getSortPreferenceKey(adapterType: Int, scope: String? = null): String =
+    "S$adapterType" + scope?.let { "_$it" }.orEmpty()
+
+fun getAdapterSortPreferenceKey(adapter: AdapterFragment.BaseInterface<*>): String =
+    getSortPreferenceKey(
+        getAdapterType(adapter),
+        (adapter as? SongAdapter)?.sortPreferenceScope
+    )
+
+fun getPlaylistSortPreferenceScope(id: Long?, playlistClassName: String?): String? =
+    when {
+        id != null -> "playlist_$id"
+        playlistClassName == RecentlyAdded::class.java.name -> "playlist_recently_added"
+        playlistClassName == Favorite::class.java.name -> "playlist_favorite"
+        playlistClassName != null -> "playlist_$playlistClassName"
+        else -> null
+    }
 
 fun getAdapterType(adapter: AdapterFragment.BaseInterface<*>) =
     when {

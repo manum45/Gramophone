@@ -73,7 +73,8 @@ class SongAdapter(
     rawOrderExposed: Sorter.Type? = if (isSubFragment == null) Sorter.Type.ByTitleAscending else null,
     val folder: Boolean = false,
     fallbackContext: AppCompatActivity? = null,
-    private val playlistUri: Flow<Uri?>? = null
+    private val playlistUri: Flow<Uri?>? = null,
+    val sortPreferenceScope: String? = null
 ) : BaseAdapter<MediaItem>
     (
     fragment,

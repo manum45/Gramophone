@@ -46,6 +46,7 @@ import org.akanework.gramophone.logic.utils.flows.PauseManagingSharedFlow.Compan
 import org.akanework.gramophone.logic.utils.flows.provideReplayCacheInvalidationManager
 import org.akanework.gramophone.ui.adapters.SongAdapter
 import org.akanework.gramophone.ui.adapters.Sorter
+import org.akanework.gramophone.ui.getPlaylistSortPreferenceScope
 import uk.akane.libphonograph.dynamicitem.Favorite
 import uk.akane.libphonograph.dynamicitem.RecentlyAdded
 import uk.akane.libphonograph.items.Playlist
@@ -88,6 +89,7 @@ class GeneralSubFragment : BaseFragment(true) {
 
         val title: Flow<String>
         var rawOrderExposed: Sorter.Type? = null
+        var sortPreferenceScope: String? = null
 
         when (itemType) {
             R.id.album -> {
@@ -127,6 +129,10 @@ class GeneralSubFragment : BaseFragment(true) {
             R.id.playlist -> {
                 // Playlists
                 val clazz = arguments?.getString("Class") ?: "null"
+                sortPreferenceScope = getPlaylistSortPreferenceScope(
+                    id,
+                    arguments?.getString("Class")
+                )
                 val item = mainActivity.reader.playlistListFlow.map {
                     it.find { if (id != null) it.id == id else it.javaClass.name == clazz }
                 }
@@ -187,7 +193,8 @@ class GeneralSubFragment : BaseFragment(true) {
                 itemList,
                 rawOrderExposed = rawOrderExposed,
                 isSubFragment = itemType,
-                playlistUri = playlistUri
+                playlistUri = playlistUri,
+                sortPreferenceScope = sortPreferenceScope
             )
         playlistUriForStats = playlistUri
 

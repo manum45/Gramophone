@@ -72,6 +72,7 @@ import org.akanework.gramophone.ui.MainActivity
 import org.akanework.gramophone.ui.components.CustomGridLayoutManager
 import org.akanework.gramophone.ui.components.NowPlayingDrawable
 import org.akanework.gramophone.ui.fragments.AdapterFragment
+import org.akanework.gramophone.ui.getAdapterSortPreferenceKey
 import org.akanework.gramophone.ui.getAdapterType
 import uk.akane.libphonograph.items.Item
 
@@ -187,7 +188,7 @@ abstract class BaseAdapter<T : Any>(
             if (canSort) try {
                 Sorter.Type.valueOf(
                     prefs.getStringStrict(
-                        "S" + getAdapterType(this).toString(),
+                        getAdapterSortPreferenceKey(this),
                         Sorter.Type.None.toString()
                     )!!
                 )
