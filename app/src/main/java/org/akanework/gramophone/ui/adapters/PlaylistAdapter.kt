@@ -44,11 +44,15 @@ import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.akanework.gramophone.R
+import org.akanework.gramophone.logic.addPlaylistToQueue
 import org.akanework.gramophone.logic.gramophoneApplication
+import org.akanework.gramophone.logic.utils.PlaylistPlayTracker
 import org.akanework.gramophone.ui.PlaylistPickerActivity
 import org.akanework.gramophone.ui.fragments.AdapterFragment
 import org.akanework.gramophone.ui.fragments.GeneralSubFragment
@@ -61,6 +65,16 @@ import uk.akane.libphonograph.manipulator.PlaylistSerializer
 import uk.akane.libphonograph.toUriCompat
 import java.io.File
 
+private fun playlistFlow(context: Context, isSubFragment: Int?): Flow<List<Playlist>?> {
+    val playlists = context.gramophoneApplication.reader.playlistListFlow
+        .combine(PlaylistPlayTracker.observeChanges(context.applicationContext)) { list, _ -> list }
+    return if (isSubFragment == R.id.songs) {
+        playlists.map { playlistList -> playlistList.filter { it.id != null && it.path != null } }
+    } else {
+        playlists
+    }
+}
+
 /**
  * [PlaylistAdapter] is an adapter for displaying playlists.
  */
@@ -71,15 +85,8 @@ class PlaylistAdapter(
 ) : BaseAdapter<Playlist>
     (
     fragment,
-    liveData = (fragment?.requireActivity() ?: fallbackContext)!!
-        .gramophoneApplication.reader.playlistListFlow.let {
-            if (isSubFragment == R.id.songs)
-                it.map { playlistsList ->
-                    playlistsList.filter { p -> p.id != null && p.path != null }
-                }
-            else it
-        },
-    sortHelper = StorePlaylistHelper,
+    liveData = playlistFlow((fragment?.requireActivity() ?: fallbackContext)!!, isSubFragment),
+    sortHelper = StorePlaylistHelper((fragment?.requireActivity() ?: fallbackContext)!!),
     naturalOrderHelper = null,
     initialSortType = Sorter.Type.ByTitleAscending,
     pluralStr = R.plurals.items,
@@ -156,17 +163,26 @@ class PlaylistAdapter(
             when (it1.itemId) {
                 R.id.play_next -> {
                     val mediaController = mainActivity.getPlayer()
-                    mediaController?.addMediaItems(
-                        mediaController.currentMediaItemIndex + 1,
-                        item.songList,
-                    )
+                    val songList = item.songList
+                    if (mediaController != null && songList.isNotEmpty()) {
+                        mediaController.addPlaylistToQueue(
+                            songList,
+                            PlaylistPlayTracker.mediaStoreUri(item.id)?.toString(),
+                            playNext = true
+                        )
+                    }
                 }
 
                 R.id.add_to_queue -> {
                     val mediaController = mainActivity.getPlayer()
-                    mediaController?.addMediaItems(
-                        item.songList,
-                    )
+                    val songList = item.songList
+                    if (mediaController != null && songList.isNotEmpty()) {
+                        mediaController.addPlaylistToQueue(
+                            songList,
+                            PlaylistPlayTracker.mediaStoreUri(item.id)?.toString(),
+                            playNext = false
+                        )
+                    }
                 }
 
                 R.id.delete -> {
@@ -336,7 +352,26 @@ class PlaylistAdapter(
         }
     }
 
-    object StorePlaylistHelper : StoreItemHelper<Playlist>()
+    class StorePlaylistHelper(context: Context) : StoreItemHelper<Playlist>(
+        setOf(
+            Sorter.Type.ByTitleDescending, Sorter.Type.ByTitleAscending,
+            Sorter.Type.BySizeDescending, Sorter.Type.BySizeAscending,
+            Sorter.Type.ByPlayCountDescending, Sorter.Type.ByPlayCountAscending,
+            Sorter.Type.ByLastPlayedDescending, Sorter.Type.ByLastPlayedAscending
+        )
+    ) {
+        private val appContext = context.applicationContext
+
+        override fun getPlayCount(item: Playlist): Long =
+            PlaylistPlayTracker.mediaStoreUri(item.id)?.let {
+                PlaylistPlayTracker.getPlayCount(appContext, it)
+            } ?: 0L
+
+        override fun getLastPlayedTimestamp(item: Playlist): Long =
+            PlaylistPlayTracker.mediaStoreUri(item.id)?.let {
+                PlaylistPlayTracker.getLastPlayedTimestamp(appContext, it)
+            } ?: 0L
+    }
 
     companion object {
         fun playlistNameDialog(

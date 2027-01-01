@@ -89,6 +89,8 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
                 Pair(R.id.album_artist_year, Sorter.Type.ByAlbumArtistYearAscending),
                 Pair(R.id.album_year, Sorter.Type.ByAlbumYearDescending),
                 Pair(R.id.size, Sorter.Type.BySizeDescending),
+                Pair(R.id.play_count, Sorter.Type.ByPlayCountDescending),
+                Pair(R.id.last_played, Sorter.Type.ByLastPlayedDescending),
                 Pair(R.id.add_date, Sorter.Type.ByAddDateDescending),
                 Pair(R.id.release_date, Sorter.Type.ByReleaseDateDescending),
                 Pair(R.id.mod_date, Sorter.Type.ByModifiedDateDescending),
@@ -209,6 +211,7 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
                         title = runBlocking { adapter.queueTitle!!.first() },
                         shuffleEnabled = false,
                         repeatMode = REPEAT_MODE_OFF,
+                        playlistUri = adapter.getPlaylistUri()?.toString(),
                     )
                     if (songList.isNotEmpty()) {
                         prepare()
@@ -242,6 +245,7 @@ open class BaseDecorAdapter<T : AdapterFragment.BaseInterface<*>>(
                         songList,
                         title = runBlocking { adapter.queueTitle!!.first() },
                         shuffleEnabled = true,
+                        playlistUri = adapter.getPlaylistUri()?.toString(),
                     )
                     if (songList.isNotEmpty()) {
                         prepare()

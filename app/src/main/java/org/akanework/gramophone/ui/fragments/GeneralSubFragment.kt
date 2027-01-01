@@ -17,10 +17,13 @@
 
 package org.akanework.gramophone.ui.fragments
 
+import android.net.Uri
 import android.os.Bundle
+import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import com.google.android.material.appbar.AppBarLayout
@@ -30,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted.Companion.WhileSubscribed
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
@@ -37,6 +41,7 @@ import kotlinx.coroutines.withContext
 import org.akanework.gramophone.R
 import org.akanework.gramophone.logic.enableEdgeToEdgePaddingListener
 import org.akanework.gramophone.logic.ui.MyRecyclerView
+import org.akanework.gramophone.logic.utils.PlaylistPlayTracker
 import org.akanework.gramophone.logic.utils.flows.PauseManagingSharedFlow.Companion.sharePauseableIn
 import org.akanework.gramophone.logic.utils.flows.provideReplayCacheInvalidationManager
 import org.akanework.gramophone.ui.adapters.SongAdapter
@@ -58,6 +63,8 @@ class GeneralSubFragment : BaseFragment(true) {
         private const val TAG = "GeneralSubFragment"
     }
 
+    private var playlistUriForStats: Flow<Uri?>? = null
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -65,6 +72,7 @@ class GeneralSubFragment : BaseFragment(true) {
     ): View? {
 
         lateinit var itemList: Flow<List<MediaItem>?>
+        var playlistUri: Flow<Uri?>? = null
 
         val rootView = inflater.inflate(R.layout.fragment_general_sub, container, false)
         val topAppBar = rootView.findViewById<MaterialToolbar>(R.id.topAppBar)
@@ -139,6 +147,7 @@ class GeneralSubFragment : BaseFragment(true) {
                     }
                 }
                 itemList = item.map { it?.songList }
+                playlistUri = item.map { PlaylistPlayTracker.mediaStoreUri(it?.id) }
                 rawOrderExposed = Sorter.Type.NaturalOrder
                 if (clazz == Playlist::class.java.name) {
                     topAppBar.inflateMenu(R.menu.playlist_subfragment_menu)
@@ -177,8 +186,10 @@ class GeneralSubFragment : BaseFragment(true) {
                 sharedTitle,
                 itemList,
                 rawOrderExposed = rawOrderExposed,
-                isSubFragment = itemType
+                isSubFragment = itemType,
+                playlistUri = playlistUri
             )
+        playlistUriForStats = playlistUri
 
         recyclerView.enableEdgeToEdgePaddingListener()
         recyclerView.setAppBar(appBarLayout)
@@ -192,5 +203,58 @@ class GeneralSubFragment : BaseFragment(true) {
         }
 
         return rootView
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+
+        val playlistUris = playlistUriForStats ?: return
+        val statsView = view.findViewById<TextView>(R.id.playlistPlayStats)
+        val collapsingToolbarLayout =
+            view.findViewById<CollapsingToolbarLayout>(R.id.collapsingtoolbar)
+        val context = requireContext()
+        val titleMarginBottom = resources.getDimensionPixelSize(
+            R.dimen.playlist_stats_expanded_title_margin_bottom
+        )
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            playlistUris.collectLatest { playlistUri ->
+                if (playlistUri == null) {
+                    statsView.visibility = View.GONE
+                    collapsingToolbarLayout.setExpandedTitleMarginBottom(0)
+                } else {
+                    statsView.visibility = View.VISIBLE
+                    collapsingToolbarLayout.setExpandedTitleMarginBottom(titleMarginBottom)
+                    PlaylistPlayTracker.observeStats(context, playlistUri).collectLatest { stats ->
+                        val lastPlayed = if (stats.lastPlayedTimestamp == 0L) {
+                            context.getString(R.string.playlist_never_played)
+                        } else {
+                            DateUtils.formatDateTime(
+                                context,
+                                stats.lastPlayedTimestamp,
+                                DateUtils.FORMAT_SHOW_DATE or
+                                    DateUtils.FORMAT_SHOW_TIME or
+                                    DateUtils.FORMAT_SHOW_YEAR
+                            )
+                        }
+                        val playCount = context.resources.getQuantityString(
+                            R.plurals.playlist_play_count,
+                            stats.totalPlays.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                            stats.totalPlays
+                        )
+                        statsView.text = context.getString(
+                            R.string.playlist_play_stats,
+                            lastPlayed,
+                            playCount
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroyView() {
+        playlistUriForStats = null
+        super.onDestroyView()
     }
 }
