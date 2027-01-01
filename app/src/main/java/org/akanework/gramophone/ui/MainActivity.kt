@@ -26,6 +26,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageManager
@@ -41,6 +42,7 @@ import android.provider.Settings
 import android.view.Choreographer
 import android.view.SearchEvent
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -51,10 +53,13 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.app.ActivityCompat
 import androidx.core.content.IntentCompat
+import androidx.core.content.edit
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.net.toUri
+import androidx.core.view.iterator
 import androidx.core.os.BundleCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.Fragment
@@ -66,6 +71,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.Log
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.preference.PreferenceManager
 import coil3.imageLoader
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineScope
@@ -95,6 +101,7 @@ import org.akanework.gramophone.logic.needsMissingOnDestroyCallWorkarounds
 import org.akanework.gramophone.logic.postAtFrontOfQueueAsync
 import org.akanework.gramophone.logic.ui.BaseActivity
 import org.akanework.gramophone.ui.adapters.PlaylistAdapter
+import org.akanework.gramophone.ui.adapters.Sorter
 import org.akanework.gramophone.ui.components.PlayerBottomSheet
 import org.akanework.gramophone.ui.fragments.BaseFragment
 import org.akanework.gramophone.ui.fragments.GeneralSubFragment
@@ -102,6 +109,8 @@ import org.akanework.gramophone.ui.fragments.SearchFragment
 import org.akanework.gramophone.ui.fragments.ViewPagerFragment
 import org.nift4.mediastorecompat.MediaStoreCompat
 import uk.akane.libphonograph.dynamicitem.Favorite
+import uk.akane.libphonograph.dynamicitem.RecentlyAdded
+import uk.akane.libphonograph.items.Playlist
 import uk.akane.libphonograph.manipulator.ItemManipulator
 import uk.akane.libphonograph.manipulator.PlaylistSerializer
 import uk.akane.libphonograph.manipulator.PlaylistSerializer.Entry
@@ -353,23 +362,77 @@ class MainActivity : BaseActivity() {
                 job.await()
             }
             launch(Dispatchers.Main) {
-                MaterialAlertDialogBuilder(this@MainActivity)
+                val sortPreferenceKey =
+                    getSortPreferenceKey(LibraryAdapterTypes.PLAYLIST, "add_to_playlist")
+                val preferences =
+                    PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                val playlistSorter =
+                    Sorter(PlaylistAdapter.StorePlaylistHelper(this@MainActivity), null)
+                val supportedSortTypes = playlistSorter.getSupportedTypes()
+                var playlistSortType = preferences.getString(sortPreferenceKey, null)
+                    ?.let { storedType ->
+                        try {
+                            Sorter.Type.valueOf(storedType)
+                        } catch (_: IllegalArgumentException) {
+                            null
+                        }
+                    }
+                    ?.takeIf { it in supportedSortTypes }
+                    ?: Sorter.Type.ByTitleAscending
+                val playlistAdapter = ArrayAdapter<String>(
+                    this@MainActivity,
+                    android.R.layout.simple_list_item_1,
+                    mutableListOf()
+                )
+                var sortedPlaylists: List<Playlist> = emptyList()
+
+                fun getPinnedOrder(playlist: Playlist) = when (playlist) {
+                    is RecentlyAdded -> 1
+                    is Favorite -> 4
+                    else -> 999
+                }
+
+                fun updatePlaylistItems() {
+                    val (comparator, reverseFirst) = playlistSorter.getComparator(playlistSortType)
+                    sortedPlaylists = ArrayList(playlists).apply {
+                        if (reverseFirst) reverse()
+                        if (comparator != null) {
+                            sortWith { first, second ->
+                                val firstPinnedOrder = getPinnedOrder(first)
+                                val secondPinnedOrder = getPinnedOrder(second)
+                                when {
+                                    firstPinnedOrder != 999 && secondPinnedOrder == 999 -> -1
+                                    firstPinnedOrder == 999 && secondPinnedOrder != 999 -> 1
+                                    firstPinnedOrder != 999 && secondPinnedOrder != 999 ->
+                                        firstPinnedOrder.compareTo(secondPinnedOrder)
+                                    else -> comparator.compare(first, second)
+                                }
+                            }
+                        }
+                    }
+                    playlistAdapter.clear()
+                    playlistAdapter.addAll(
+                        sortedPlaylists.map {
+                            if (it is Favorite) getString(R.string.playlist_favourite) else
+                                it.title ?: it.path?.absolutePath ?: it.id.toString()
+                        } + getString(R.string.create_playlist)
+                    )
+                }
+
+                updatePlaylistItems()
+                val dialog = MaterialAlertDialogBuilder(this@MainActivity)
                     .setTitle(R.string.add_to_playlist)
                     .setIcon(R.drawable.ic_playlist_play)
-                    .setItems((playlists.map {
-                        if (it is Favorite) getString(R.string.playlist_favourite) else
-                            it.title ?: it.path?.absolutePath ?: it.id.toString()
-                    } + getString(R.string.create_playlist)).toTypedArray())
-                    { _, item ->
-                        if (playlists.size == item) {
+                    .setAdapter(playlistAdapter) { _, item ->
+                        if (sortedPlaylists.size == item) {
                             PlaylistAdapter.playlistNameDialog(this@MainActivity,
                                 R.string.create_playlist, "",
                                 { ItemManipulator.getDefaultPlaylistFile(it) }) { name ->
                                 addToPlaylist(null, name, listOf(song))
                             }
-                            return@setItems
+                            return@setAdapter
                         }
-                        val pl = playlists[item]
+                        val pl = sortedPlaylists[item]
                         addToPlaylist(
                             ContentUris.withAppendedId(
                                 @Suppress("deprecation") MediaStore.Audio.Playlists.EXTERNAL_CONTENT_URI,
@@ -377,8 +440,81 @@ class MainActivity : BaseActivity() {
                             ), null, listOf(song)
                         )
                     }
+                    .setNeutralButton(R.string.sort, null)
                     .setNegativeButton(android.R.string.cancel) { _, _ -> }
-                    .show()
+                    .create()
+                dialog.setOnShowListener {
+                    dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener { view ->
+                        val popupMenu = PopupMenu(this@MainActivity, view)
+                        popupMenu.inflate(R.menu.sort_menu)
+                        val sortMenuItems = mapOf(
+                            R.id.name to Sorter.Type.ByTitleAscending,
+                            R.id.size to Sorter.Type.BySizeDescending,
+                            R.id.play_count to Sorter.Type.ByPlayCountDescending,
+                            R.id.last_played to Sorter.Type.ByLastPlayedDescending
+                        )
+                        val visibleMenuItems = sortMenuItems.keys + R.id.reverse_order
+                        popupMenu.menu.iterator().forEach { menuItem ->
+                            menuItem.isVisible = menuItem.itemId in visibleMenuItems
+                        }
+                        sortMenuItems.forEach { (itemId, type) ->
+                            popupMenu.menu.findItem(itemId).isVisible =
+                                supportedSortTypes.contains(type)
+                        }
+
+                        val activeEntry = sortMenuItems.entries.first {
+                            it.value == playlistSortType ||
+                                Sorter.Type.inverse(it.value) == playlistSortType
+                        }
+                        popupMenu.menu.findItem(activeEntry.key).isChecked = true
+                        val reverseItem = popupMenu.menu.findItem(R.id.reverse_order)
+                        reverseItem.isChecked = playlistSortType != activeEntry.value
+
+                        popupMenu.setOnMenuItemClickListener { menuItem ->
+                            val baseType = sortMenuItems[menuItem.itemId]
+                            when {
+                                baseType != null -> {
+                                    if (!menuItem.isChecked) {
+                                        val reverse = preferences.getBoolean(
+                                            "${sortPreferenceKey}_reverse_$baseType",
+                                            false
+                                        )
+                                        playlistSortType = if (reverse)
+                                            Sorter.Type.inverse(baseType) ?: baseType else baseType
+                                        reverseItem.isChecked = reverse
+                                        menuItem.isChecked = true
+                                        preferences.edit {
+                                            putString(sortPreferenceKey, playlistSortType.toString())
+                                        }
+                                        updatePlaylistItems()
+                                    }
+                                    true
+                                }
+
+                                menuItem.itemId == R.id.reverse_order -> {
+                                    menuItem.isChecked = !menuItem.isChecked
+                                    val selectedBaseType = activeEntry.value
+                                    playlistSortType = if (menuItem.isChecked)
+                                        Sorter.Type.inverse(selectedBaseType) ?: selectedBaseType
+                                    else selectedBaseType
+                                    preferences.edit {
+                                        putBoolean(
+                                            "${sortPreferenceKey}_reverse_$selectedBaseType",
+                                            menuItem.isChecked
+                                        )
+                                        putString(sortPreferenceKey, playlistSortType.toString())
+                                    }
+                                    updatePlaylistItems()
+                                    true
+                                }
+
+                                else -> false
+                            }
+                        }
+                        popupMenu.show()
+                    }
+                }
+                dialog.show()
             }
         }
     }
